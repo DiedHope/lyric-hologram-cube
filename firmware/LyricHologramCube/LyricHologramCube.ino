@@ -11,14 +11,18 @@
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
+#include <time.h>
+#include "channels.h"
 #include "config.h"
 #include "player.h"
 #include "portal.h"
 #include "render.h"
 #include "settings.h"
+#include "tap.h"
+#include "update.h"
 
 class CubeDisplay : public lgfx::LGFX_Device {
-  lgfx::Panel_ST7789 panel;
+  LCD_PANEL panel;
   lgfx::Bus_SPI bus;
   lgfx::Light_PWM light;
 
@@ -40,11 +44,13 @@ class CubeDisplay : public lgfx::LGFX_Device {
       auto c = panel.config();
       c.pin_cs = PIN_LCD_CS;
       c.pin_rst = PIN_LCD_RST;
-      c.panel_width = 240;
-      c.panel_height = 240;
-      c.memory_width = 240;
-      c.memory_height = 320;
-      c.invert = true;
+      c.panel_width = LCD_WIDTH;
+      c.panel_height = LCD_HEIGHT;
+      c.memory_width = LCD_MEMORY_WIDTH;
+      c.memory_height = LCD_MEMORY_HEIGHT;
+      c.offset_x = LCD_OFFSET_X;
+      c.offset_y = LCD_OFFSET_Y;
+      c.invert = LCD_INVERT;
       c.readable = false;
       panel.config(c);
     }
@@ -67,6 +73,18 @@ static LGFX_Sprite canvas(&display);
 static Settings settings;
 static bool setupMode = false;
 static uint32_t messageUntil = 0;
+static char setupPassword[9] = "";
+
+static uint32_t switchedAt = 0;       // for the channel name and the switch-off time
+static uint32_t saveChannelAt = 0;    // saves a little later, so switching through does not wear out the memory
+static bool nameVisible = false, chosenByHand = false, dark = false;
+
+static void turnDisplay() {
+  display.setRotation(settings.rotation);
+  if (canvas.width() == display.width() && canvas.height() == display.height()) return;
+  canvas.deleteSprite();
+  canvas.createSprite(display.width(), display.height());
+}
 
 static void show() { canvas.pushSprite(0, 0); }
 
@@ -91,13 +109,10 @@ static void openSetupWifi() {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_STA);
   WiFi.scanNetworks();
-  char password[9];
-  snprintf(password, sizeof(password), "%08u", (unsigned)(esp_random() % 100000000));
+  snprintf(setupPassword, sizeof(setupPassword), "%08u", (unsigned)(esp_random() % 100000000));
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(SETUP_WIFI_NAME, password);
+  WiFi.softAP(SETUP_WIFI_NAME, setupPassword);
   delay(200);
-  renderSetup(canvas, SETUP_WIFI_NAME, password);
-  show();
 }
 
 void setup() {
@@ -109,20 +124,25 @@ void setup() {
   settings.load();
 
   display.init();
-  display.setRotation(settings.rotation);
   display.setBrightness(settings.brightness);
   canvas.setColorDepth(16);
   canvas.setPsram(true);
-  canvas.createSprite(240, 240);
+  turnDisplay();
   renderBegin();
+  tapSensitivity(settings.tapLevel);
+  Serial.println(tapBegin() ? "Motion sensor found" : "No motion sensor, tapping is off");
 
   setupMode = !connectWifi();
-  if (setupMode) openSetupWifi();
+  if (setupMode) {
+    openSetupWifi();
+    settings.channel = CHANNEL_LYRICS;  // this channel shows the setup screen now
+  }
   else {
-    configTime(0, 0, "pool.ntp.org");
+    configTzTime(TIME_ZONES[settings.timeZone].rule, "pool.ntp.org");
     MDNS.begin(HOST_NAME);
     MDNS.addService("http", "tcp", 80);
     player.begin(settings);
+    updateBegin();
     message("Connected", "Settings:\nhttp://" HOST_NAME ".local\nhttp://" + WiFi.localIP().toString());
     messageUntil = millis() + 6000;
     Serial.println("Settings: http://" + WiFi.localIP().toString());
@@ -134,18 +154,40 @@ void setup() {
 static void checkSetupMode() {
   static uint32_t lastUsed = 0;
   if (WiFi.softAPgetStationNum()) lastUsed = millis();
+  if (settings.channel != CHANNEL_LYRICS) lastUsed = millis();  // somebody enjoys the other channels offline
   if (settings.wifiName.length() && millis() - lastUsed > 180000) ESP.restart();
 }
 
-// Hold the BOOT button for 5 seconds: forget the Wi-Fi and open the setup Wi-Fi
-static void checkButton() {
+// ---------- Switching channels ----------
+static void switchTo(int channel) {
+  settings.channel = (channel + CHANNEL_COUNT) % CHANNEL_COUNT;
+  switchedAt = millis();
+  nameVisible = true;
+  chosenByHand = true;  // stays until the music has been off for a minute
+  if (!setupMode) saveChannelAt = (millis() + 5000) | 1;
+  messageUntil = 0;
+}
+
+// Tap or short press: the first one only wakes a dark display
+static void nextChannel(int shown) {
+  if (dark) { switchedAt = millis(); dark = false; return; }
+  switchTo(shown + 1);
+}
+
+// BOOT button: short = next channel, 5 seconds = forget the Wi-Fi and open the setup Wi-Fi
+static bool buttonPressed() {
   static uint32_t since = 0;
-  if (digitalRead(PIN_BUTTON)) { since = 0; return; }
+  if (digitalRead(PIN_BUTTON)) {
+    const uint32_t held = since ? millis() - since : 0;
+    since = 0;
+    return held >= 40 && held < 1500;
+  }
   if (!since) since = millis() | 1;
-  if (millis() - since < 5000) return;
+  if (millis() - since < 5000) return false;
   settings.wifiName = settings.wifiPassword = "";
   settings.save();
   ESP.restart();
+  return false;
 }
 
 static void saveNewToken() {
@@ -163,41 +205,90 @@ static void setLight(int value) {  // only when something changes
   if (value != last) display.setBrightness(last = value);
 }
 
-static void draw() {
-  static int rotation = -1;
-  static uint32_t idleSince = 0;
-  if (rotation != settings.rotation) display.setRotation(rotation = settings.rotation);
-  if ((int32_t)(messageUntil - millis()) > 0) return;
-
+static void drawLyrics(const NowPlaying& n) {
   const String address = "http://" + WiFi.localIP().toString();
-  NowPlaying n = player.now();
-  const bool attention = WiFi.status() != WL_CONNECTED || !settings.refreshToken.length() || n.problem.length();
-  if (n.playing || attention) idleSince = millis();
-  const uint32_t idle = millis() - idleSince;
-  if (idle > 120000) { setLight(0); return; }                     // nothing plays for 2 minutes: light off
-  setLight(idle > 10000 ? settings.brightness / 4 : settings.brightness);
-
-  if (WiFi.status() != WL_CONNECTED) renderMessage(canvas, "No Wi-Fi", "Trying to reconnect.\nTo change the Wi-Fi,\nhold BOOT for 5 seconds");
+  if (setupMode) renderSetup(canvas, SETUP_WIFI_NAME, setupPassword);
+  else if (WiFi.status() != WL_CONNECTED) renderMessage(canvas, "No Wi-Fi", "Trying to reconnect.\nTo change the Wi-Fi,\nhold BOOT for 5 seconds");
   else if (!settings.refreshToken.length()) renderMessage(canvas, "Almost done", ("Connect Spotify here:\nhttp://" HOST_NAME ".local\n" + address).c_str());
   else if (n.problem.length()) renderMessage(canvas, "Please check", (n.problem + "\n" + address).c_str());
   else {
     const int page = n.timeline ? n.timeline->pageAt(n.positionMs) : -1;
     Look look = {settings.grey, settings.showIcons};
     if (page >= 0) renderPage(canvas, *n.timeline, page, n.positionMs, millis(), look);
-    else renderNotes(canvas, 1, millis());                        // lyrics still loading, or before the first line
+    else renderNotes(canvas, 1, millis());  // lyrics still loading, or before the first line
   }
+}
+
+// Draws one picture and returns the channel that is visible
+static int draw(float seconds) {
+  static int rotation = -1;
+  static uint32_t idleSince = 0;
+  if (rotation != settings.rotation) { rotation = settings.rotation; turnDisplay(); }
+
+  const UpdateInfo update = updateInfo();
+  if (update.state == UPDATE_LOADING || update.state == UPDATE_DONE) {
+    static int percent = -1;
+    dark = false;
+    setLight(settings.brightness);
+    if (percent != update.percent) message("Updating", "Version " + update.version + "\n" + String(percent = update.percent) + " %\nPlease do not unplug");
+    idleSince = switchedAt = millis();
+    return settings.channel;
+  }
+
+  NowPlaying n;
+  if (!setupMode) n = player.now();
+  const bool attention = setupMode || WiFi.status() != WL_CONNECTED || !settings.refreshToken.length() || n.problem.length();
+  if (n.playing || attention) idleSince = millis();
+  const uint32_t idle = millis() - idleSince, sinceSwitch = millis() - switchedAt;
+  if (!n.playing && idle > 60000) chosenByHand = false;
+  updateAutomatic(settings.autoUpdate && !n.playing && idle > 600000);  // ten quiet minutes
+  const int channel = settings.autoLyrics && n.playing && !chosenByHand ? CHANNEL_LYRICS : settings.channel;
+  if ((int32_t)(messageUntil - millis()) > 0) return channel;
+
+  if (channel == CHANNEL_LYRICS) {  // nothing plays: dimmed after 10 seconds, off after 2 minutes
+    const uint32_t calm = min(idle, sinceSwitch);
+    dark = calm > 120000;
+    setLight(dark ? 0 : calm > 10000 ? settings.brightness / 4 : settings.brightness);
+  } else {
+    dark = settings.offMinutes && sinceSwitch > settings.offMinutes * 60000UL;
+    setLight(dark ? 0 : settings.brightness);
+  }
+  if (dark) return channel;
+
+  if (channel == CHANNEL_LYRICS) drawLyrics(n);
+  else {
+    const time_t t = time(nullptr);
+    struct tm local;
+    localtime_r(&t, &local);
+    renderChannel(canvas, channel, seconds, t > 1700000000 ? &local : nullptr, settings.germanDate);
+  }
+  if (nameVisible && sinceSwitch < 1500) renderChannelName(canvas, channel);
+  else nameVisible = false;
   show();
+  return channel;
 }
 
 void loop() {
-  checkButton();
+  static uint32_t last = 0;
+  static int shown = settings.channel;
   portalLoop();
-  if (portalWantsRestart()) ESP.restart();
+  if (portalWantsRestart() || updateInfo().state == UPDATE_DONE) { updateConfirm(true); delay(500); ESP.restart(); }
+  updateConfirm(false);
   if (setupMode) checkSetupMode();
-  else {
-    saveNewToken();
-    static uint32_t last = 0;
-    if (millis() - last >= 40) { last = millis(); draw(); }
+  else saveNewToken();
+
+  const int wanted = portalWantsChannel();
+  if (wanted >= 0) switchTo(wanted);
+  const bool pressed = buttonPressed(), tapped = tapHappened();
+  if (pressed || tapped) nextChannel(shown);
+  if (saveChannelAt && (int32_t)(millis() - saveChannelAt) >= 0) { saveChannelAt = 0; settings.saveChannel(); }
+  if (portalSettingsChanged()) {
+    tapSensitivity(settings.tapLevel);
+    setenv("TZ", TIME_ZONES[settings.timeZone].rule, 1);
+    tzset();
   }
+
+  const uint32_t passed = millis() - last;
+  if (passed >= 40) { last = millis(); shown = draw(passed / 1000.0f); }
   delay(2);
 }

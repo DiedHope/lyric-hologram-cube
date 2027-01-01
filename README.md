@@ -13,6 +13,9 @@ A tiny desk display that shows the lyrics of the song you are playing, line by l
 - Makes words brighter as they are sung, if LRCLIB has word timings
 - Preloads the next song, so lyrics are ready from the first second
 - Adds small pixel animations that match the words
+- Has more channels: snow, rain on a window, starflight, a clock, and turning planets and the moon made of characters
+- Works as a hologram in the glass cube or as a normal display
+- Gets new versions over Wi-Fi
 - Runs on its own: no PC or server needs to stay on
 
 | LRCLIB has | The cube shows |
@@ -23,6 +26,18 @@ A tiny desk display that shows the lyrics of the song you are playing, line by l
 | No lyrics, or an instrumental | ♪ ♪ ♪ |
 
 ![The animated pictures](docs/images/pictures.gif)
+
+## Channels
+
+![Snow, rain, starflight and clock](docs/images/channels.gif) ![Planets made of characters](docs/images/planets.gif)
+
+Switch like on a TV:
+
+- **Phone:** open `http://lyric-cube.local` and tap a channel. Tip: add this page to your home screen.
+- **Tap the cube** once for the next channel. Set how firm the tap must be on the setup page.
+- **BOOT button:** one short press for the next channel.
+
+The cube remembers your channel. If you like, it switches to the lyrics by itself while music is playing. You can also set a time after which the display turns off. A tap wakes it up again.
 
 ## Try it without hardware
 
@@ -51,8 +66,8 @@ The script saves your login data in `tools/secrets.h`. This file is listed in `.
 
 ### 1. Flash the firmware
 
-1. Open the web installer in Chrome or Edge on a computer: `https://YOUR-NAME.github.io/lyric-hologram-cube`
-2. Plug in the board and click **Install firmware**.
+1. Open the web installer in Chrome or Edge on a computer: `https://diedhope.github.io/lyric-hologram-cube`
+2. Choose your board, plug it in and click **Install firmware**.
 
 Want to build it yourself? See [Build the firmware](#build-the-firmware).
 
@@ -71,8 +86,8 @@ This is a free entry in your Spotify account. Nothing has to run on your network
 
 ### 3. Connect the cube
 
-1. The cube shows a QR code. Scan it with your phone, or join the Wi-Fi `Lyric-Cube-Setup` with the password on the display.
-2. The setup page opens by itself. If not, open `http://192.168.4.1`. Enter your home Wi-Fi and save.
+1. The cube shows a QR code. It is mirrored, so look at it through the glass cube. Scan it with your phone, or join the Wi-Fi `Lyric-Cube-Setup` with the password on the display.
+2. The setup page opens by itself. If not, open `http://192.168.4.1`. Enter your home Wi-Fi, choose how you look at the display and save.
 3. The cube restarts and shows its address. Connect your phone to your home Wi-Fi and open `http://lyric-cube.local` or the address with numbers.
 4. Enter your Client ID and Client Secret and save.
 5. Tap **Log in with Spotify** and confirm.
@@ -90,6 +105,12 @@ This is a free entry in your Spotify account. Nothing has to run on your network
 
 Play a song. The lyrics should appear within a few seconds.
 
+## Updates over Wi-Fi
+
+You need the cable only once. The cube looks for a new version on GitHub once a day. Open the setup page and tap **Install now** in the section "Update". It takes one to two minutes, and your settings are kept.
+
+If you like, the cube installs new versions by itself after 10 minutes without music. This is switched off at first. If a new version crashes at the start, the cube is meant to go back to the old one.
+
 ## Every 6 months: log in again
 
 Spotify logins expire six months after you sign in. Open the setup page and repeat steps 5 and 6 of "Connect the cube".
@@ -102,7 +123,10 @@ Spotify logins expire six months after you sign in. Open the setup page and repe
 | Error 403 | The account that owns the Spotify app needs Premium. After a plan change this can take a few hours. |
 | Lyrics are early or late in every song | Adjust the offset on the setup page, or `OFFSET_MS` in the preview script |
 | Lyrics are early or late in one song | The timing on LRCLIB is probably inaccurate or made for another version. |
-| Text is mirrored or upside down | Try the display rotations 4 to 7 on the setup page |
+| Text is mirrored | Choose "Hologram" or "Normal display" on the setup page |
+| Text is upside down or sideways | Change "Turn the picture" on the setup page |
+| An update fails | The old version keeps running. Try again after 10 minutes, or use the web installer. |
+| Tapping does nothing, or the channel changes by itself | Change the tap sensitivity on the setup page |
 | New router or wrong Wi-Fi | Hold the BOOT button for 5 seconds. The setup Wi-Fi opens again. |
 | Computer does not find the board | Try another USB-C cable. On Linux, your user needs access to the serial port. |
 
@@ -121,7 +145,11 @@ Use the Arduino IDE with the board package **esp32 by Espressif, version 2.0.17*
 
 If a `secrets.h` from the preview script lies next to the sketch, its login data is built in. **Never share a firmware file that was built this way.**
 
-Change the pictures in `tools/make_icons.py` and their words in `keywords.h`.
+**Other boards:** All settings of a board are in `boards.h`. The picture fits itself to the size of the display, in portrait and landscape. Only the board in the table above is supported so far.
+
+**Publish an update:** Raise the version in `config.h`, build, copy the firmware file to `docs/firmware/lyric-cube.bin` and run `python3 tools/make_release.py`. Then upload everything. In your own fork, change `UPDATE_FOLDER` in `config.h` first. Whoever can write to that repository decides what the cubes install.
+
+The channels are in `channels.cpp`. Change the pictures in `tools/make_icons.py` and their words in `keywords.h`.
 
 ## Privacy and security
 
@@ -133,6 +161,8 @@ Change the pictures in `tools/make_icons.py` and their words in `keywords.h`.
 
 This is a hobby project for personal, non-commercial use. It is not affiliated with or endorsed by Spotify, LRCLIB or Waveshare. No lyrics are included in this repository.
 
-The lyrics font is Permanent Marker by Font Diner (Apache License 2.0). The firmware uses LovyanGFX, ArduinoJson, the Arduino core for ESP32 and, for the web installer, ESP Web Tools.
+The cube connects to Spotify, LRCLIB, a time server and GitHub (for updates).
+
+The coast lines of the earth come from Natural Earth (public domain). The lyrics font is Permanent Marker by Font Diner (Apache License 2.0). The firmware uses LovyanGFX, ArduinoJson, the Arduino core for ESP32 and, for the web installer, ESP Web Tools.
 
 Inspired by the [ESP32 hologram display](https://www.youtube.com/watch?v=Q6i05RDy6xQ) by Raspduino Uno.

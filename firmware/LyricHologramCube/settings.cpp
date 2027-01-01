@@ -1,5 +1,6 @@
 #include "settings.h"
 #include <Preferences.h>
+#include "channels.h"
 
 // A secrets.h from the preview script saves typing during development.
 // Never publish a firmware file that was built with it: it contains your login data.
@@ -37,6 +38,13 @@ void Settings::load() {
   lyrics.exactWords = p.getBool("exact", lyrics.exactWords);
   lyrics.onlyWordTimes = p.getBool("onlyexact", lyrics.onlyWordTimes);
   lyrics.hideBackground = p.getBool("hidebg", lyrics.hideBackground);
+  channel = constrain(p.getInt("channel", channel), 0, CHANNEL_COUNT - 1);
+  autoLyrics = p.getBool("autolyr", autoLyrics);
+  offMinutes = constrain(p.getInt("off", offMinutes), 0, 1440);
+  tapLevel = constrain(p.getInt("tap", tapLevel), 0, 5);
+  timeZone = constrain(p.getInt("zone", timeZone), 0, TIME_ZONE_COUNT - 1);
+  germanDate = p.getBool("german", germanDate);
+  autoUpdate = p.getBool("autoupd", autoUpdate);
   p.end();
 }
 
@@ -58,6 +66,20 @@ void Settings::save() const {
   p.putBool("exact", lyrics.exactWords);
   p.putBool("onlyexact", lyrics.onlyWordTimes);
   p.putBool("hidebg", lyrics.hideBackground);
+  p.putInt("channel", channel);
+  p.putBool("autolyr", autoLyrics);
+  p.putInt("off", offMinutes);
+  p.putInt("tap", tapLevel);
+  p.putInt("zone", timeZone);
+  p.putBool("german", germanDate);
+  p.putBool("autoupd", autoUpdate);
+  p.end();
+}
+
+void Settings::saveChannel() const {
+  Preferences p;
+  if (!p.begin(SPACE, false)) return;
+  p.putInt("channel", channel);
   p.end();
 }
 

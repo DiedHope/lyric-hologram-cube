@@ -1,15 +1,10 @@
-// Board: Waveshare ESP32-S3-LCD-1.3 (240 x 240 pixels, ST7789)
 #pragma once
+#include "boards.h"
 
-#define FIRMWARE_VERSION "0.1.0"
+#define FIRMWARE_VERSION "0.2.0"
 
-#define PIN_LCD_SCLK 40
-#define PIN_LCD_MOSI 41
-#define PIN_LCD_CS   39
-#define PIN_LCD_DC   38
-#define PIN_LCD_RST  42
-#define PIN_LCD_BL   20   // also a USB data line: "USB CDC On Boot" must stay disabled
-#define PIN_BUTTON    0   // BOOT button, hold for 5 seconds to change the Wi-Fi
+// Here the cube looks for new versions. Change it if you publish your own firmware.
+#define UPDATE_FOLDER "https://raw.githubusercontent.com/DiedHope/lyric-hologram-cube/main/docs/firmware/"
 
 #define SETUP_WIFI_NAME "Lyric-Cube-Setup"
 #define HOST_NAME       "lyric-cube"     // http://lyric-cube.local

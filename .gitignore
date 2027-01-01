@@ -1,0 +1,13 @@
+# Login data - must never be uploaded
+secrets.h
+.env
+*.token
+
+# Build output
+.pio/
+build/
+__pycache__/
+
+# Editor and system files
+.vscode/
+.DS_Store

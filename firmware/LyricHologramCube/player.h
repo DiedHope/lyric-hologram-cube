@@ -20,6 +20,7 @@ class Player {
   void begin(const Settings& settings);         // starts the background tasks
   void update(const Settings& settings);        // after a change on the setup page
   NowPlaying now();
+  void pause(bool on);                          // during an update
   void login(const String& code);               // code from Spotify's redirect address
   LoginState loginState(String& message);
   bool takeNewToken(String& token, uint32_t& loginTime, bool& changed);  // true = save it

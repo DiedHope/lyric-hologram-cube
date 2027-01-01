@@ -1,4 +1,4 @@
-// Draws everything onto a 240 x 240 canvas. Independent of the board.
+// Draws everything and fits it to the size of the canvas. Independent of the board.
 #pragma once
 #include <LovyanGFX.hpp>
 #include "lyrics_core.h"

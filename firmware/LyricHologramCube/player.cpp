@@ -137,6 +137,7 @@ static Settings cfg;                                // copy for the background t
 static uint32_t generation = 0;                     // counts changes of the settings
 static std::vector<std::shared_ptr<Song> > songs;   // current, next and recent songs
 static std::shared_ptr<Song> current;
+static volatile bool paused = false;
 static bool playing = false;
 static double progressMs = 0;
 static int64_t polledAt = 0;
@@ -207,6 +208,8 @@ static TokenResult requestToken(const String& form, String& access) {
   return TOKEN_LATER;
 }
 
+void Player::pause(bool on) { paused = on; }
+
 void Player::spotifyTask(void* self) { ((Player*)self)->spotifyLoop(); }
 
 void Player::spotifyLoop() {
@@ -217,6 +220,7 @@ void Player::spotifyLoop() {
   bool queueAllowed = true, rejected = false;
 
   for (;; delay(30)) {
+    if (paused) { spotifyApi.close(); continue; }
     if (WiFi.status() != WL_CONNECTED) continue;
     String code, refresh;
     bool ready;
